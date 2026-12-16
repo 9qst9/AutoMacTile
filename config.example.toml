@@ -1,0 +1,137 @@
+# AutoMacTile configuration
+# Reload in place anytime with Alt+Shift+R (Option+Shift+R) or Menu Bar -> Reload WM & Config.
+
+default_layout = "fibonacci"  # fibonacci | horizontal | vertical | stacking | floating
+inner_gap = 8
+outer_gap = 8
+bar_height = 0                # set to e.g. 36 when using SketchyBar with auto-hidden menu bar
+sketchybar = false            # set true to push workspace/layout updates to SketchyBar
+accordion_padding = 30
+resize_step = 0.05
+tray_icon = true
+monitor_badges = true
+active_border_color = "#33CCFF"
+inactive_border_color = "default"
+floating_border_color = "#FF9933"
+border_width = 2.5
+
+[animations]
+enabled = true
+move_duration_ms = 180
+open_duration_ms = 200
+open_scale = 0.86
+fps = 120
+bezier = [0.05, 0.9, 0.1, 1.0]
+
+[rules]
+ignore_apps = [
+  "AutoMacTile",
+  "Raycast",
+  "Alfred",
+  "Spotlight",
+  "CleanShot X",
+  "Shottr",
+  "1Password",
+  "Bartender",
+  "Ice",
+  "Stats",
+]
+ignore_bundle_ids = [
+  "com.apple.Spotlight",
+  "com.apple.notificationcenterui",
+  "com.apple.controlcenter",
+  "com.raycast.macos",
+  "com.runningwithcrayons.Alfred",
+]
+float_apps = [
+  "Calculator",
+  "System Settings",
+  "Archive Utility",
+]
+float_titles = [
+  "Calculator",
+  "Picture in Picture",
+]
+
+[keybindings]
+# On macOS, Alt maps to the Option (⌥) key. You can also write Opt, Cmd, Ctrl, Shift.
+focus_left = "Alt+Left"
+focus_down = "Alt+Down"
+focus_up = "Alt+Up"
+focus_right = "Alt+Right"
+
+swap_left = "Alt+Shift+Left"
+swap_down = "Alt+Shift+Down"
+swap_up = "Alt+Shift+Up"
+swap_right = "Alt+Shift+Right"
+
+resize_left = "Alt+Ctrl+Left"
+resize_down = "Alt+Ctrl+Down"
+resize_up = "Alt+Ctrl+Up"
+resize_right = "Alt+Ctrl+Right"
+
+focus_prev_monitor = "Alt+Comma"
+focus_next_monitor = "Alt+Period"
+move_prev_monitor = "Alt+Shift+Comma"
+move_next_monitor = "Alt+Shift+Period"
+
+cycle_layout = "Alt+W"
+layout_fibonacci = "Alt+Ctrl+1"
+layout_horizontal = "Alt+Ctrl+2"
+layout_vertical = "Alt+Ctrl+3"
+layout_stacking = "Alt+Ctrl+4"
+layout_floating = "Alt+Ctrl+5"
+
+toggle_float = "Alt+T"
+toggle_monocle = "Alt+F"
+close_window = "Alt+Q"
+
+reload_config = "Alt+Shift+R"
+toggle_pause = "Alt+Shift+P"
+quit = "Alt+Shift+Q"
+
+workspace_1 = "Alt+1"
+workspace_2 = "Alt+2"
+workspace_3 = "Alt+3"
+workspace_4 = "Alt+4"
+workspace_5 = "Alt+5"
+workspace_6 = "Alt+6"
+workspace_7 = "Alt+7"
+workspace_8 = "Alt+8"
+workspace_9 = "Alt+9"
+
+move_to_workspace_1 = "Alt+Shift+1"
+move_to_workspace_2 = "Alt+Shift+2"
+move_to_workspace_3 = "Alt+Shift+3"
+move_to_workspace_4 = "Alt+Shift+4"
+move_to_workspace_5 = "Alt+Shift+5"
+move_to_workspace_6 = "Alt+Shift+6"
+move_to_workspace_7 = "Alt+Shift+7"
+move_to_workspace_8 = "Alt+Shift+8"
+move_to_workspace_9 = "Alt+Shift+9"
+
+# App launchers (macOS equivalents of AutoWinTile's default launchers)
+[[launch]]
+hotkey = "Alt+Enter"
+command = "open"
+args = "-na Ghostty.app"
+
+[[launch]]
+hotkey = "Alt+B"
+command = "/Applications/Zen.app/Contents/MacOS/zen"
+args = "--new-window"
+
+[[launch]]
+hotkey = "Alt+A"
+command = "code"
+args = "--agents"
+
+[[launch]]
+hotkey = "Alt+C"
+command = "code"
+args = "-n"
+
+[[launch]]
+hotkey = "Alt+E"
+command = "open"
+args = "-a Finder ~"
