@@ -1,6 +1,8 @@
 # AutoMacTile
 
-Fast, minimal, Hyprland-inspired automatic tiling window manager for macOS — native ARM64 Swift, zero external dependencies, single ~620 KB binary, 0% idle CPU.
+Fast, minimal, Hyprland-inspired automatic tiling window manager for macOS — native ARM64 Swift, zero external dependencies, single ~640 KB binary, 0% idle CPU.
+
+![AutoMacTile Feature Showcase](./assets/automactile-demo.gif)
 
 Port of **AutoWinTile** preserving the exact tiling modes, vertical monitor lock, per-monitor workspaces, animations, and keybindings.
 
