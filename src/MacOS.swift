@@ -1191,20 +1191,14 @@ public final class MacPlatform: Platform {
     public func isWindowValid(_ id: WinID) -> Bool {
         guard let rec = windows[id] else { return false }
         if NSRunningApplication(processIdentifier: rec.pid)?.isTerminated ?? true {
-            windows.removeValue(forKey: id)
-            observedWindowIDs.remove(id)
             return false
         }
         if let info = CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]], info.isEmpty {
-            windows.removeValue(forKey: id)
-            observedWindowIDs.remove(id)
             return false
         }
         var role: CFTypeRef?
         let err = AXUIElementCopyAttributeValue(rec.element, kAXRoleAttribute as CFString, &role)
         if err == .invalidUIElement || err == .noValue {
-            windows.removeValue(forKey: id)
-            observedWindowIDs.remove(id)
             return false
         }
         return true

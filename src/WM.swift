@@ -596,6 +596,7 @@ public final class WindowManager {
         if platform.isFullscreen(id, monitorRect: monitors[monIdx].info.monitorRect) { return }
 
         let wsIdx = monitors[monIdx].activeWS
+        pruneDeadWindows(monIdx: monIdx, wsIdx: wsIdx)
         pendingFocus = nil
 
         switch eligibility {
@@ -1492,6 +1493,7 @@ public final class WindowManager {
     private func retileMonitorInner(_ monIdx: Int, newlyOpened: WinID?, mode: RetileMode, depth: Int) {
         guard monIdx < monitors.count else { return }
         let wsIdx = monitors[monIdx].activeWS
+        pruneDeadWindows(monIdx: monIdx, wsIdx: wsIdx)
         if monitors[monIdx].effectiveLayout(wsIdx) == .floating { return }
         let active = monitors[monIdx].workspaces[wsIdx].activeTiled()
         guard !active.isEmpty else { return }
@@ -1804,13 +1806,21 @@ public final class WindowManager {
 
     private func pruneDeadWindows(monIdx: Int, wsIdx: Int) {
         let dead = monitors[monIdx].workspaces[wsIdx].allWindows().filter { !platform.isWindowValid($0) }
+        guard !dead.isEmpty else { return }
         for id in dead {
+            cancelWindowAnim(id)
             floatingRects.removeValue(forKey: id)
             savedTileSlots.removeValue(forKey: id)
             savedRestoreRects.removeValue(forKey: id)
+            minSizes.removeValue(forKey: id)
+            hiddenByWM.remove(id)
             platform.clearBorderOverlay(id: id)
         }
+        let hadTiledCount = monitors[monIdx].workspaces[wsIdx].tiled.count
         monitors[monIdx].workspaces[wsIdx].tiled.removeAll { !platform.isWindowValid($0) }
+        if monitors[monIdx].workspaces[wsIdx].tiled.count != hadTiledCount {
+            monitors[monIdx].workspaces[wsIdx].ratios.removeAll()
+        }
         monitors[monIdx].workspaces[wsIdx].floating.removeAll { !platform.isWindowValid($0) }
         monitors[monIdx].workspaces[wsIdx].minimized = monitors[monIdx].workspaces[wsIdx].minimized.filter { platform.isWindowValid($0) }
         monitors[monIdx].workspaces[wsIdx].openOrder.removeAll { !platform.isWindowValid($0) }

@@ -578,6 +578,11 @@ private func runSelfTest() {
     check(wm.findWindow(555) != nil, "adoptNewVisibleWindows adopts new window")
     check(mock.focusCalls.count > beforeFocusCount && mock.focusCalls.last == 555, "newly opened window is focused/raised")
 
+    // Dead ghost windows are automatically pruned on retile / new window show
+    mock.valid.remove(555)
+    wm.retileAll(animate: false)
+    check(wm.findWindow(555) == nil, "dead ghost window pruned on retile")
+
     // Shutdown restores all parked windows
     wm.shutdown()
     check(mock.parked.isEmpty, "shutdown unparks all windows")
