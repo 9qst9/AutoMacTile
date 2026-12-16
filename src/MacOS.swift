@@ -800,9 +800,13 @@ public final class MacPlatform: Platform {
             wsNC.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] n in
                 guard let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
                 self?.attachObserver(for: app)
-                // Some apps create their first window slightly after didLaunch.
-                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(150)) { [weak self] in
-                    self?.scanAppWindows(app, emitShow: true)
+                // Slow-starting Gecko (Zen) and Electron (VS Code) apps often create their first window >150ms after launch.
+                for delayMs in [150, 500, 1200] {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delayMs)) { [weak self] in
+                        guard let self, !app.isTerminated else { return }
+                        self.attachObserver(for: app)
+                        self.scanAppWindows(app, emitShow: true)
+                    }
                 }
             }
             wsNC.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] n in
@@ -813,12 +817,16 @@ public final class MacPlatform: Platform {
                 guard let self, let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
                 if app.processIdentifier == self.ownPid { return }
                 self.attachObserver(for: app)
-                self.scanAppWindows(app, emitShow: false)
                 self.pruneAllDeadWindows()
+                self.scanAppWindows(app, emitShow: true)
                 if let fg = self.focusedWindowOf(app: app) {
                     self.onWinEvent?(.foreground(fg))
                 } else {
                     self.onWinEvent?(.foreground(0))
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(250)) { [weak self] in
+                    guard let self, !app.isTerminated else { return }
+                    self.scanAppWindows(app, emitShow: true)
                 }
             }
             wsNC.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -848,7 +856,7 @@ public final class MacPlatform: Platform {
         }
     }
 
-    private func attachObserver(for app: NSRunningApplication) {
+    private func attachObserver(for app: NSRunningApplication, attempt: Int = 0) {
         let pid = app.processIdentifier
         guard pid != ownPid, app.activationPolicy == .regular, !app.isTerminated, observers[pid] == nil else { return }
 
@@ -858,7 +866,10 @@ public final class MacPlatform: Platform {
             let platform = Unmanaged<MacPlatform>.fromOpaque(refcon).takeUnretainedValue()
             platform.handleAXNotification(element: element, notification: notif as String)
         }
-        guard AXObserverCreate(pid, cb, &obs) == .success, let observer = obs else { return }
+        guard AXObserverCreate(pid, cb, &obs) == .success, let observer = obs else {
+            scheduleAttachRetry(app: app, attempt: attempt)
+            return
+        }
         let appEl = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(appEl, 0.08)
 
@@ -868,8 +879,17 @@ public final class MacPlatform: Platform {
             kAXMainWindowChangedNotification,
         ]
         let selfPtr = Unmanaged.passUnretained(self).toOpaque()
+        var registeredCount = 0
         for n in appNotifs {
-            AXObserverAddNotification(observer, appEl, n as CFString, selfPtr)
+            let err = AXObserverAddNotification(observer, appEl, n as CFString, selfPtr)
+            if err == .success || err == .notificationAlreadyRegistered {
+                registeredCount += 1
+            }
+        }
+        // If the launching app's AX server isn't ready yet, retry instead of caching a dead observer.
+        if registeredCount == 0 {
+            scheduleAttachRetry(app: app, attempt: attempt)
+            return
         }
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .defaultMode)
         observers[pid] = observer
@@ -877,6 +897,16 @@ public final class MacPlatform: Platform {
         // Attach window-level observers to any already-registered windows for this app.
         for rec in windows.values where rec.pid == pid {
             observeWindowElement(rec)
+        }
+    }
+
+    private func scheduleAttachRetry(app: NSRunningApplication, attempt: Int) {
+        let delays = [300, 900, 2000]
+        guard attempt < delays.count else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delays[attempt])) { [weak self] in
+            guard let self, !app.isTerminated, self.observers[app.processIdentifier] == nil else { return }
+            self.attachObserver(for: app, attempt: attempt + 1)
+            self.scanAppWindows(app, emitShow: true)
         }
     }
 
@@ -944,9 +974,11 @@ public final class MacPlatform: Platform {
             if let id = registerWindowElement(element) {
                 onWinEvent?(.show(id))
                 // Some Electron/Gecko windows populate size/subrole slightly after creation.
-                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(80)) { [weak self] in
-                    guard let self, self.windows[id] != nil else { return }
-                    self.onWinEvent?(.show(id))
+                for delayMs in [80, 300] {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delayMs)) { [weak self] in
+                        guard let self, self.windows[id] != nil else { return }
+                        self.onWinEvent?(.show(id))
+                    }
                 }
             }
         case kAXUIElementDestroyedNotification:
@@ -1074,8 +1106,7 @@ public final class MacPlatform: Platform {
         AXUIElementSetMessagingTimeout(appEl, 0.08)
         guard let axWins: [AXUIElement] = axCopyAttribute(appEl, kAXWindowsAttribute) else { return }
         for el in axWins {
-            let wasKnown = axGetWindowID(el).map { windows[$0] != nil } ?? false
-            if let id = registerWindowElement(el), emitShow && !wasKnown {
+            if let id = registerWindowElement(el), emitShow {
                 onWinEvent?(.show(id))
             }
         }
@@ -1258,10 +1289,13 @@ public final class MacPlatform: Platform {
 
     public func monitorIDForWindow(_ id: WinID) -> UInt32? {
         guard let r = getVisualRect(id) else { return nil }
-        let (cx, cy) = r.center
         let mons = enumerateMonitors()
-        if let m = mons.first(where: { $0.monitorRect.containsPoint(cx, cy) }) { return m.id }
-        return mons.first?.id
+        let park = computeParkPoint(monitors: mons)
+        // If a multi-window app (like Zen/Firefox) cascaded a new window near the park corner,
+        // return nil so WindowManager opens it on the currently active monitor.
+        if abs(r.left - park.0) <= 60 && abs(r.top - park.1) <= 60 { return nil }
+        let (cx, cy) = r.center
+        return mons.first(where: { $0.monitorRect.containsPoint(cx, cy) })?.id
     }
 
     public func focusWindow(_ id: WinID) {

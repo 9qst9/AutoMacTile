@@ -274,6 +274,17 @@ public final class WindowManager {
         refreshAllBorders()
     }
 
+    /// Discovers any newly opened visible windows that did not trigger an AXWindowCreated notification
+    /// (e.g. Gecko/Zen remote `--new-window` or Electron `code -n`) and tiles them immediately.
+    public func adoptNewVisibleWindows() {
+        guard !paused && !monitors.isEmpty else { return }
+        for id in platform.enumerateVisibleWindows() {
+            if findWindow(id) == nil && !hiddenByWM.contains(id) {
+                onWindowShow(id)
+            }
+        }
+    }
+
     private func adoptUnmanagedVisibleWindows() {
         guard !monitors.isEmpty else { return }
         let existing = platform.enumerateVisibleWindows()
@@ -620,12 +631,14 @@ public final class WindowManager {
 
             activeMon = monIdx
             retileMonitor(monIdx, newlyOpened: id, animate: true)
+            platform.focusWindow(id)
             setFocusState(id, loc: WindowLoc(monIdx: monIdx, wsIdx: wsIdx, isFloating: false))
 
         case .float:
             monitors[monIdx].workspaces[wsIdx].floating.append(id)
             monitors[monIdx].workspaces[wsIdx].recordOpen(id)
             monitors[monIdx].workspaces[wsIdx].lastFocused = id
+            platform.focusWindow(id)
             setFocusState(id, loc: WindowLoc(monIdx: monIdx, wsIdx: wsIdx, isFloating: true))
 
         case .ignore:

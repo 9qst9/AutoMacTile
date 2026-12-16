@@ -287,6 +287,15 @@ private final class AppRunner: NSObject, NSApplicationDelegate {
             if idx < wm.config.launch.count {
                 let b = wm.config.launch[idx]
                 launchApp(command: b.command, args: b.args)
+                // Finite post-launch sweeps catch remote-IPC windows (Zen --new-window, code -n)
+                // even if the app suppresses AXWindowCreated; 0% idle CPU once settled.
+                for delayMs in [250, 650, 1400] {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delayMs)) { [weak self] in
+                        guard let self else { return }
+                        self.wm.adoptNewVisibleWindows()
+                        self.postTick()
+                    }
+                }
             }
         default:
             if wm.handleAction(action) {
@@ -560,6 +569,14 @@ private func runSelfTest() {
     wm.reconcileMonitors([rotatedM1])
     check(wm.monitors.count == 1 && wm.monitors[0].effectiveLayout(0) == .vertical, "rotated monitor locked vertical")
     check(wm.monitors[0].workspaces[2].tiled.contains(999), "disconnected monitor window rescued")
+
+    // adoptNewVisibleWindows adopts unseen windows, tiles them, and brings them to front
+    mock.valid.insert(555)
+    mock.rects[555] = Rect(left: 100, top: 100, right: 700, bottom: 500)
+    let beforeFocusCount = mock.focusCalls.count
+    wm.adoptNewVisibleWindows()
+    check(wm.findWindow(555) != nil, "adoptNewVisibleWindows adopts new window")
+    check(mock.focusCalls.count > beforeFocusCount && mock.focusCalls.last == 555, "newly opened window is focused/raised")
 
     // Shutdown restores all parked windows
     wm.shutdown()
