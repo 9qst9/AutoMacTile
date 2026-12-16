@@ -940,6 +940,16 @@ public final class MacPlatform: Platform {
         }
     }
 
+    /// Authoritative WindowServer liveness check (never fooled by flaky Gecko/Electron AX trees).
+    private func cgWindowState(_ id: WinID) -> (exists: Bool, onscreen: Bool) {
+        guard let info = CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]],
+              let first = info.first else {
+            return (false, false)
+        }
+        let onscreen = (first[kCGWindowIsOnscreen as String] as? Int ?? 0) != 0
+        return (true, onscreen)
+    }
+
     private func pruneDeadWindows(forPid pid: pid_t) {
         let tracked = windows.values.filter { $0.pid == pid }.map(\.id)
         guard !tracked.isEmpty else { return }
@@ -947,15 +957,24 @@ public final class MacPlatform: Platform {
             detachObserver(pid: pid)
             return
         }
-        let appEl = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(appEl, 0.08)
-        let liveIDs: Set<WinID>
-        if let axWins: [AXUIElement] = axCopyAttribute(appEl, kAXWindowsAttribute) {
-            liveIDs = Set(axWins.compactMap(axGetWindowID))
-        } else {
-            return
-        }
-        for id in tracked where !liveIDs.contains(id) {
+        var axLiveIDs: Set<WinID>? = nil
+        for id in tracked {
+            let st = cgWindowState(id)
+            // WindowServer guarantees any onscreen window of a running process is alive.
+            if st.exists && st.onscreen { continue }
+            if st.exists && isMinimized(id) { continue }
+            if st.exists {
+                if axLiveIDs == nil {
+                    let appEl = AXUIElementCreateApplication(pid)
+                    AXUIElementSetMessagingTimeout(appEl, 0.08)
+                    if let axWins: [AXUIElement] = axCopyAttribute(appEl, kAXWindowsAttribute) {
+                        axLiveIDs = Set(axWins.compactMap(axGetWindowID))
+                    } else {
+                        axLiveIDs = []
+                    }
+                }
+                if axLiveIDs?.contains(id) == true { continue }
+            }
             windows.removeValue(forKey: id)
             observedWindowIDs.remove(id)
             parkedRestoreRects.removeValue(forKey: id)
@@ -983,6 +1002,9 @@ public final class MacPlatform: Platform {
             }
         case kAXUIElementDestroyedNotification:
             if let id = axGetWindowID(element) ?? findWindowID(matching: element) {
+                let st = cgWindowState(id)
+                // Ignore spurious child/wrapper AX destroy notifications while the window itself is live on-screen (e.g. Gecko/Zen).
+                if st.exists && (st.onscreen || isMinimized(id)) { return }
                 windows.removeValue(forKey: id)
                 observedWindowIDs.remove(id)
                 parkedRestoreRects.removeValue(forKey: id)
@@ -1078,7 +1100,12 @@ public final class MacPlatform: Platform {
         guard AXUIElementGetPid(element, &pid) == .success, pid != ownPid else { return nil }
         guard let wid = axGetWindowID(element) else { return nil }
         AXUIElementSetMessagingTimeout(element, 0.08)
-        if let existing = windows[wid] {
+        if var existing = windows[wid] {
+            if !CFEqual(existing.element, element) {
+                existing.element = element
+                windows[wid] = existing
+                observedWindowIDs.remove(wid)
+            }
             observeWindowElement(existing)
             return wid
         }
@@ -1193,15 +1220,10 @@ public final class MacPlatform: Platform {
         if NSRunningApplication(processIdentifier: rec.pid)?.isTerminated ?? true {
             return false
         }
-        if let info = CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]], info.isEmpty {
-            return false
-        }
-        var role: CFTypeRef?
-        let err = AXUIElementCopyAttributeValue(rec.element, kAXRoleAttribute as CFString, &role)
-        if err == .invalidUIElement || err == .noValue {
-            return false
-        }
-        return true
+        let st = cgWindowState(id)
+        if !st.exists { return false }
+        if st.onscreen { return true }
+        return isMinimized(id)
     }
 
     public func isWindowVisible(_ id: WinID) -> Bool {
