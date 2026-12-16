@@ -76,6 +76,8 @@ if [ "$NO_STARTUP" -eq 0 ]; then
 </plist>
 AGENT_EOF
   launchctl bootout "gui/$(id -u)" "$PLIST" 2>/dev/null || true
+  osascript -e 'tell application "AutoMacTile" to quit' 2>/dev/null || true
+  sleep 0.5
   launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null || open "$APP_DIR"
 else
   open "$APP_DIR"
