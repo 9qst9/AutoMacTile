@@ -12,6 +12,7 @@ private struct CliArgs {
     var selfTest = false
     var switchCmd: (Int, Int)? = nil
     var cycleLayoutDisplay: Int? = nil
+    var actionCmd: String? = nil
 }
 
 private func parseArgs() -> CliArgs {
@@ -38,11 +39,52 @@ private func parseArgs() -> CliArgs {
                 out.cycleLayoutDisplay = disp
                 i += 1
             }
+        case "--cmd":
+            if i + 1 < args.count {
+                out.actionCmd = args[i + 1]
+                i += 1
+            }
         default: break
         }
         i += 1
     }
     return out
+}
+
+private func parseNamedAction(_ name: String) -> HotkeyAction? {
+    switch name.lowercased() {
+    case "focus_left": return .focus(.left)
+    case "focus_down": return .focus(.down)
+    case "focus_up": return .focus(.up)
+    case "focus_right": return .focus(.right)
+    case "swap_left": return .swap(.left)
+    case "swap_down": return .swap(.down)
+    case "swap_up": return .swap(.up)
+    case "swap_right": return .swap(.right)
+    case "resize_left": return .resize(.left)
+    case "resize_down": return .resize(.down)
+    case "resize_up": return .resize(.up)
+    case "resize_right": return .resize(.right)
+    case "cycle_layout": return .cycleLayout
+    case "layout_fibonacci": return .setLayout(.fibonacci)
+    case "layout_horizontal": return .setLayout(.horizontal)
+    case "layout_vertical": return .setLayout(.vertical)
+    case "layout_stacking": return .setLayout(.stacking)
+    case "layout_floating": return .setLayout(.floating)
+    case "toggle_float": return .toggleFloat
+    case "toggle_monocle": return .toggleMonocle
+    case "close_window": return .closeWindow
+    case "reload_config": return .reloadConfig
+    case "toggle_pause": return .togglePause
+    default:
+        if name.hasPrefix("workspace_"), let n = Int(name.dropFirst("workspace_".count)), (1...9).contains(n) {
+            return .switchWorkspace(n - 1)
+        }
+        if name.hasPrefix("move_to_workspace_"), let n = Int(name.dropFirst("move_to_workspace_".count)), (1...9).contains(n) {
+            return .moveToWorkspace(n - 1)
+        }
+        return nil
+    }
 }
 
 private func printHelp() {
@@ -58,6 +100,7 @@ private func printHelp() {
       --self-test                    Run built-in unit self-checks for layout, animator, config, and WM state
       --workspace <DISPLAY> <1..9>   Switch a running AutoMacTile display to workspace 1..9
       --cycle-layout <DISPLAY>       Cycle tiling layout on a running AutoMacTile display
+      --cmd <ACTION>                 Trigger a WM action (e.g. toggle_float, swap_right, layout_stacking)
       -h, --help                     Show this help message
 
     Default config location: ~/.config/automactile/config.toml
@@ -197,6 +240,10 @@ private final class AppRunner: NSObject, NSApplicationDelegate {
             if let disp = info["display"] as? Int {
                 wm.cycleLayoutOnDisplay(arrangementID: disp)
                 postTick()
+            }
+        case "cmd":
+            if let name = info["name"] as? String, let act = parseNamedAction(name) {
+                handleHotkeyAction(act)
             }
         default:
             break
@@ -547,6 +594,18 @@ struct AutoMacTileMain {
             DistributedNotificationCenter.default().postNotificationName(
                 cmdNotificationName, object: nil,
                 userInfo: ["action": "cycle_layout", "display": disp],
+                deliverImmediately: true
+            )
+            exit(0)
+        }
+        if let name = cliArgs.actionCmd {
+            guard parseNamedAction(name) != nil else {
+                fputs("Unknown action: \(name)\n", stderr)
+                exit(1)
+            }
+            DistributedNotificationCenter.default().postNotificationName(
+                cmdNotificationName, object: nil,
+                userInfo: ["action": "cmd", "name": name],
                 deliverImmediately: true
             )
             exit(0)

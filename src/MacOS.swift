@@ -768,6 +768,10 @@ public final class MacPlatform: Platform {
             onLanded: { [weak self] landing in
                 self?.borders.syncFromWindowServer(id: landing.id)
                 self?.borders.commitAppKitFrames()
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(40)) { [weak self] in
+                    self?.borders.syncFromWindowServer(id: landing.id)
+                    self?.borders.commitAppKitFrames()
+                }
                 self?.onPlacementLanded?(landing)
             }
         )
@@ -983,6 +987,8 @@ public final class MacPlatform: Platform {
             }
         case kAXWindowMovedNotification, kAXWindowResizedNotification:
             guard let id = axGetWindowID(element) ?? findWindowID(matching: element) else { return }
+            // Always sync border to live WindowServer bounds even during WM-initiated swaps/resizes.
+            _ = borders.syncFromWindowServer(id: id)
             let now = monotonicSeconds()
             let mouseDown = (NSEvent.pressedMouseButtons & 1) != 0
             if !mouseDown, let guardUntil = selfMoveUntil[id], now < guardUntil { return }
@@ -995,7 +1001,6 @@ public final class MacPlatform: Platform {
                 startDragReleaseWatcher(for: id)
             }
             if draggingWin == id {
-                _ = borders.syncFromWindowServer(id: id)
                 onWinEvent?(.moveSizeChanged(id))
             }
         default:
